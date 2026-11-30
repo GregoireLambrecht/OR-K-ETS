@@ -44,7 +44,12 @@ ap.add_argument('--margin', type=float, default=0.9)
 ap.add_argument('--a-min', type=float, default=1.0, help='USD: days whose running mean price A_til_t is below are dropped')
 ap.add_argument('--bins', type=int, default=20)
 ap.add_argument('--last-br', action='store_true',
-                help='every player uses only the LAST best response (policy_K, k = 1) instead of the mixture')
+                help='every player uses only the LAST best response (policy_K, k = 1) instead of the mixture (= --last 1)')
+ap.add_argument('--last', type=int, default=0,
+                help='mixture of the LAST N best responses only (slots K-N+1..K); 0 = the full mixture')
+ap.add_argument('--gamma', nargs=2, action='append', default=[], metavar=('NAME', 'c,s,Afloor,mm,kappa'),
+                help='extra fixed-scenario block (repeatable); its name can then be listed in --blocks')
+ap.add_argument('--S-fixed', type=int, default=None, help='markets per --gamma block (default: the run S_fixed)')
 args = ap.parse_args()
 
 from majmin_eval_common import read_progress, set_env_from_progress
@@ -69,22 +74,30 @@ from majmin_eval_common import make_env, load_mixture
 # or the fixed fine kappa^1 (E - theta)^+ (the LP benchmark, KETS_PENALTY=fixed)
 T, n, rung = int(prog['T_grid'][0]), int(prog['n_sim']), int(prog['rung'])
 env = make_env(T)
-mix = load_mixture(args.run_dir, prog)
-if args.last_br:                       # a population of the last best responses only (k = 1)
-    from utils_majmin import make_buffers
-    bufs, stats = make_buffers([mix['nets'][mix['K']]])
-    mix.update(k=1, minor_buf=tuple(bufs[j] for j in MINORS), minor_static=tuple(stats[j] for j in MINORS),
-               maj_buf=bufs[1], maj_static=stats[1])
+if args.last_br:
+    args.last = 1
+K_run = len(prog['records'])
+mix = load_mixture(args.run_dir, prog, drop_first=(K_run + 1 - args.last) if args.last > 0 else 0)
 k = mix['k']
-SUF = '_lastbr' if args.last_br else ''
+SUF = f'_last{args.last}' if args.last > 0 else ''
+MIXNAME = f'last {args.last} BR' if args.last > 0 else 'full mixture'
 sim = make_sim(env, mix['minor_static'], mix['maj_static'])
 blocks, _ = make_blocks(env, rung, tuple(prog.get('context', CTX_REF)), T, n,
                         int(prog['S']), int(prog.get('S_fixed', 100)), int(prog['M']))
+from utils import VERIFY_SEED
+from utils_majmin import draw_markets
+S_fix = args.S_fixed or int(prog.get('S_fixed', 100))
+for gi, (gnm, gstr) in enumerate(args.gamma):            # extra fixed scenarios (own keys, after the run's blocks)
+    gv = jnp.asarray([float(x) for x in gstr.split(',')], jnp.float32)
+    gam, P_, eps0_, imaj_, imin_, _ = draw_markets(env, jax.random.fold_in(jax.random.PRNGKey(VERIFY_SEED), 500 + gi),
+                                                   S_fix, T, n, lambda kk, bb, gv=gv: jnp.broadcast_to(gv, (bb, gv.shape[0])))
+    blocks[gnm] = dict(gam=gam, P=P_, eps0=eps0_, imaj=imaj_, imin=tuple(x[0] for x in imin_), S=S_fix,
+                       ctx=[float(x) for x in gstr.split(',')])
 out_dir = os.path.join(args.run_dir, 'euler')
 os.makedirs(out_dir, exist_ok=True)
 idx = env.dic_indexes
 NAMES = {0: ('private producer', 'C0'), 2: ('financial inst.', 'C2')}
-print(f"Euler residual (minors) | {args.run_dir} | {'LAST BR only' if args.last_br else 'mixture'} | T={T} n={n} k={k} | blocks {args.blocks} | "
+print(f"Euler residual (minors) | {args.run_dir} | {MIXNAME} | T={T} n={n} k={k} | blocks {args.blocks} | "
       f"interior: |f| <= {args.margin} C^f, f >= -{args.margin} theta, rho = 1", flush=True)
 
 
@@ -163,7 +176,8 @@ for nm in args.blocks:
     fd_err, n_fd = 0.0, 0
     for r in res:
         away = np.abs(r[6]) > 2.0                                  # |E - theta| > 2x the FD step
-        fd_err = max(fd_err, float(np.max(np.abs(r[4] - r[5])[away] / np.maximum(r[4][away], 1.0))))
+        if away.any():                                             # every particle can sit at the kink
+            fd_err = max(fd_err, float(np.max(np.abs(r[4] - r[5])[away] / np.maximum(r[4][away], 1.0))))
         n_fd += int(away.sum())
     print(f"[{nm}] replay vs simulation: max rel diff {chk:.2e} | Y vs finite difference of terminal_reward: "
           f"max rel diff {fd_err:.2e} over {n_fd} particles", flush=True)
@@ -210,40 +224,38 @@ for nm in args.blocks:
             rows.append((0.5 * (lo_ + hi_), mu, hw, m, float(sel.sum()) / max(1, ms.sum())))
         vs_f[j] = np.array(rows)
 
-    # ── figures ──────────────────────────────────────────────────────────────
+    # ── figure: residual vs day (top), residual vs f / C^f (bottom); NYU palette ─────────────
     ps.apply()
+    PAPER = {0: ('Marginal Penalty', '#0a5cff', '#002680'), 2: ('Price Martingale', '#8900e1', '#3f0068')}
+    FS_LAB, FS_TICK, FS_LEG = 17, 13, 15
     t = np.arange(T)
-    fig, axs = plt.subplots(2, 1, figsize=(4.2, 3.8), sharex=True, gridspec_kw={'height_ratios': [2.2, 1]})
-    for lab, col, lab2 in ((NAMES[0][0], NAMES[0][1], r'private producer: $(Y - A_t)/\tilde A_t$'),
-                           (NAMES[2][0], NAMES[2][1], r'financial inst.: $(A_{t+1} - A_t)/\tilde A_t$')):
+    fig, axs = plt.subplots(2, 1, figsize=(7.0, 7.0), facecolor='white')
+    for j, lab in ((0, NAMES[0][0]), (2, NAMES[2][0])):
+        name, col, dark = PAPER[j]
         c = curves[lab]
-        axs[0].plot(t, 100 * c['mean'], color=col, lw=1.0, label=lab2)
         axs[0].fill_between(t, 100 * (c['mean'] - c['half']), 100 * (c['mean'] + c['half']), color=col, alpha=0.15, lw=0)
-        axs[1].plot(t, 100 * c['share'], color=col, lw=0.9)
-    axs[0].axhline(0, color='0.5', lw=0.8)
-    axs[0].set_ylabel(r'residual / $\tilde A_t$ (%)')
-    axs[0].legend(fontsize=6, frameon=False)
-    axs[0].set_title(f"{'last BR' if args.last_br else 'mixture'}, block '{nm}', {S} markets: interior orders (|f| $\\leq$ {args.margin} $C^f$, "
-                     f"f $\\geq$ -{args.margin} $\\theta$, $\\rho$ = 1); 95% CI by market", fontsize=6)
-    axs[1].set_ylabel('interior (%)'); axs[1].set_xlabel('Day $t$')
-    fig.tight_layout()
-    ps.save(fig, os.path.join(out_dir, f'euler_{nm}{SUF}'), check=False)
-
-    fig, axs = plt.subplots(2, 1, figsize=(4.2, 3.8), sharex=True, gridspec_kw={'height_ratios': [2.2, 1]})
-    for j in MINORS:
-        r = vs_f[j]; lab, col = NAMES[j]
-        axs[0].errorbar(r[:, 0], 100 * r[:, 1], yerr=100 * r[:, 2], color=col, marker='o', ms=2.5, lw=0.9,
-                        capsize=1.5, label=lab)
-        axs[1].bar(r[:, 0] + (0.02 if j == 2 else -0.02), 100 * r[:, 4], width=0.04, color=col)
+        axs[0].plot(t, 100 * c['mean'], color=col, lw=1.6, label=name)
+        r = vs_f[j]
+        axs[1].errorbar(r[:, 0] + (0.012 if j == 2 else -0.012), 100 * r[:, 1], yerr=100 * r[:, 2], color=col,
+                        marker='o', ms=4, lw=1.4, capsize=2.5, mec=dark, mew=0.6)
+    for v in (-args.margin, args.margin):
+        axs[1].axvline(v, color='#8a8a8a', ls=':', lw=1.0)
     for ax in axs:
-        for v in (-args.margin, args.margin):
-            ax.axvline(v, color='0.6', ls=':', lw=0.8)
-    axs[0].axhline(0, color='0.5', lw=0.8)
-    axs[0].set_ylabel(r'residual / $\tilde A_t$ (%)'); axs[0].legend(fontsize=6, frameon=False)
-    axs[0].set_title(f"{'last BR' if args.last_br else 'mixture'}, block '{nm}': all orders, binned by f / $C^f$; 95% CI by market", fontsize=6)
-    axs[1].set_ylabel('orders (%)'); axs[1].set_xlabel('$f / C^f$ (order at the cleared price)')
-    fig.tight_layout()
-    ps.save(fig, os.path.join(out_dir, f'euler_vs_f_{nm}{SUF}'), check=False)
+        ax.set_facecolor('white')
+        ax.axhline(0, color='#1f1f1e', lw=0.9)
+        ax.grid(True, color='#e6e5e1', lw=0.7); ax.set_axisbelow(True)
+        for side in ('top', 'right'):
+            ax.spines[side].set_visible(False)
+        ax.tick_params(labelsize=FS_TICK, pad=2)
+    axs[0].set_ylabel(r'Residual / $\tilde A_t$ (%)', fontsize=FS_LAB, labelpad=2)
+    axs[0].set_xlabel('Day $t$', fontsize=FS_LAB, labelpad=1)
+    axs[1].set_ylabel(r'Residual / $\tilde A_t$ (%)', fontsize=FS_LAB, labelpad=2)
+    axs[1].set_xlabel('$f / C^f$ (order at the cleared price)', fontsize=FS_LAB, labelpad=1)
+    h, l = axs[0].get_legend_handles_labels()
+    fig.legend(h, l, loc='upper center', ncol=2, fontsize=FS_LEG, frameon=False, bbox_to_anchor=(0.5, 1.0),
+               handlelength=2.0, columnspacing=2.0)
+    fig.tight_layout(pad=0.3, h_pad=1.0, rect=(0, 0, 1, 0.95))
+    ps.save(fig, os.path.join(out_dir, f'euler_{nm}{SUF}'), check=False)
 
     np.savez_compressed(os.path.join(out_dir, f'euler_{nm}{SUF}.npz'), A=A, edges=edges,
                         **{f'day_{k_}_{lab.replace(" ", "_").replace(".", "")}': v

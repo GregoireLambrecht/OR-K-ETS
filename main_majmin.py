@@ -124,7 +124,7 @@ print(f"MAJOR-MINOR market clearing | rung {args.rung} | ref {CTX_REF} | seed {a
       + (f"box: c [{C_MIN}, {C_MAX}] s [{S_MIN}, {S_MAX}] " if LAYOUT == 'v5' else f"box: alloc [{ALLOC_MIN}, {ALLOC_MAX}] ")
       + f"kappa [{KAPPA_MIN}, {KAPPA_MAX}] "
       f"floor [{FLOOR_MIN}, {FLOOR_MAX}] mm [{MM_MIN}, {MM_MAX}]")
-print(f"setting: layout={LAYOUT} major_price_taker={args.major_price_taker} deterministic={DETERMINISTIC} penalty={PENALTY_MODE} no_major={NO_MAJOR} cap_f x{CAP_F_MULT:g}")
+print(f"setting: layout={LAYOUT} major_price_taker={args.major_price_taker} deterministic={DETERMINISTIC} penalty={PENALTY_MODE} no_major={NO_MAJOR} cap_f x{CAP_F_MULT:g} prior edge {PRIOR_EDGE:g} (Beta {PRIOR_BETA:g})")
 print(f"save -> {args.model_dir}   JAX devices: {jax.devices()}")
 print("=" * 76, flush=True)
 fictitious_play_majmin(
@@ -141,5 +141,6 @@ fictitious_play_majmin(
                         {'init_alloc': [ALLOC_MIN, ALLOC_MAX], 'kappa': [KAPPA_MIN, KAPPA_MAX],
                          'Afloor': [FLOOR_MIN, FLOOR_MAX], 'mm_share': [MM_MIN, MM_MAX]}),
           'setting': {'layout': LAYOUT, 'deterministic': DETERMINISTIC, 'penalty': PENALTY_MODE, 'no_major': NO_MAJOR,
-                      'cap_f_mult': CAP_F_MULT, 'ctx_ref': list(CTX_REF)}})
+                      'cap_f_mult': CAP_F_MULT, 'ctx_ref': list(CTX_REF),
+                      'prior_edge': PRIOR_EDGE, 'prior_beta': PRIOR_BETA}})
 print("\nDone.", flush=True)

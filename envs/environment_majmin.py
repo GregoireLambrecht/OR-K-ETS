@@ -29,6 +29,11 @@ from jax import vmap
 from envs.environment_v2 import MarketClearingEnvV2, stratified_components
 from envs.params_v2 import A_REF, A_CEIL_V2, CLEAR_ITERS_V2, FLOOR_MODE, SUPPLY_C
 from envs.base_params import LAYOUT, CTX_REF_V5
+import os
+# how agents draw their mixture component: "stratified" (default, l_i = (o + floor(i k / n)) mod k)
+# or "iid" (each agent independently uniform on 0..k-1)
+COMP_SAMPLING = os.environ.get("KETS_COMP_SAMPLING", "stratified")
+assert COMP_SAMPLING in ("stratified", "iid"), COMP_SAMPLING
 from envs.models_majmin import gather_apply, H_DIM, USE_H
 
 MINORS = (0, 2)
@@ -295,7 +300,8 @@ class MajorMinorEnv(MarketClearingEnvV2):
             comp = tuple(stratified_components(None, k, n) for _ in MINORS)
         else:
             ks = jax.random.split(comp_key, len(MINORS))
-            comp = tuple(stratified_components(ks[a], k, n) for a in range(len(MINORS)))
+            comp = tuple((jax.random.randint(ks[a], (n,), 0, k) if COMP_SAMPLING == "iid" else
+                          stratified_components(ks[a], k, n)) for a in range(len(MINORS)))
 
         def step(carry, t):
             return self.market_step(carry, t, major_fn, minor_buf, minor_static, comp, ctx,

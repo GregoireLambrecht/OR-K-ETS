@@ -13,6 +13,11 @@ DETERMINISTIC = os.environ.get('KETS_DETERMINISTIC', '0') == '1'
 PENALTY_MODE = os.environ.get('KETS_PENALTY', 'index')
 assert PENALTY_MODE in ('index', 'fixed'), PENALTY_MODE
 NO_MAJOR = os.environ.get('KETS_NO_MAJOR', '0') == '1'
+# the scenario prior (layout v5): with probability PRIOR_EDGE a draw takes every coordinate from
+# Beta(PRIOR_BETA, PRIOR_BETA) rescaled to the box (U-shaped: mass on the faces and corners),
+# otherwise uniform on the box. 0 = the uniform prior of every run before 2026-11-28.
+PRIOR_EDGE = float(os.environ.get('KETS_PRIOR_EDGE', 0.0))
+PRIOR_BETA = float(os.environ.get('KETS_PRIOR_BETA', 0.5))
 CAP_F_MULT = float(os.environ.get('KETS_CAP_F_MULT', 1.0))
 
 # ── scenario layout (RUNS_SETTING.md) ──────────────────────────────────────────

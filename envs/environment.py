@@ -140,12 +140,17 @@ class ExogenousMarketEnvJAX(eqx.Module):
         context: it stays at its constructor value, so the conditioner never
         sees it move.
         """
-        if LAYOUT == 'v5':             # (c, s, Afloor, mm_share, kappa2), uniform on the box
+        if LAYOUT == 'v5':             # (c, s, Afloor, mm_share, kappa2): uniform, or the edge mixture
             ks = jax.random.split(key, 5)
             lo = jnp.array([C_MIN, S_MIN, FLOOR_MIN, MM_MIN, KAPPA_MIN], jnp.float32)
             hi = jnp.array([C_MAX, S_MAX, FLOOR_MAX, MM_MAX, KAPPA_MAX], jnp.float32)
-            return jnp.stack([jax.random.uniform(ks[i], (B,), minval=lo[i], maxval=hi[i])
-                              for i in range(5)], axis=1)
+            g = jnp.stack([jax.random.uniform(ks[i], (B,), minval=lo[i], maxval=hi[i])
+                           for i in range(5)], axis=1)          # (unchanged when PRIOR_EDGE = 0)
+            if PRIOR_EDGE > 0:         # (base_params.PRIOR_EDGE): whole draws from Beta(a, a)^5
+                kb, kc = jax.random.split(jax.random.fold_in(key, 7))
+                gb = lo + (hi - lo) * jax.random.beta(kb, PRIOR_BETA, PRIOR_BETA, (B, 5))
+                g = jnp.where(jax.random.uniform(kc, (B, 1)) < PRIOR_EDGE, gb, g)
+            return g
         k_a, k_k, k_f, k_m = jax.random.split(key, 4)
         allocation = jax.random.uniform(k_a, (B,), minval=ALLOC_MIN, maxval=ALLOC_MAX)
         kappa      = jax.random.uniform(k_k, (B,), minval=KAPPA_MIN, maxval=KAPPA_MAX)
