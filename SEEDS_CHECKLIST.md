@@ -1,5 +1,50 @@
 # Equilibrium analysis: what to produce for every seed
 
+## Pipeline (since 2026-11-30)
+
+One command per seed submits everything as many small SLURM jobs chained by dependencies:
+
+```
+./submit_seed.sh SEED                       # production
+SMOKE=1 ./submit_seed.sh SEED               # K = 3, tiny budgets, into results_majmin_smoke/
+ONLY="euler bank plot" ./submit_seed.sh 42  # selected stages on runs already trained
+python3 plot_paper.py --root results_majmin # (sbatch, CPU) paper figures over all seeds -> results_majmin/figs
+```
+
+| Stage | Jobs | Time limit each |
+|---|---|---|
+| train | job 1: 13 chunks of 8 FP iterations (K = 100); job 2: 10 × 15 (K = 150); job 3: 5 × 40 (K = 200); resumable (`--max-new-iters`) | 3h30 |
+| trainfigs | convergence + price-path figures of each training run | 20 min |
+| audit | PMFG OAT trunc1, 30 jobs of 5 scenarios per job (jobs 1 and 2), then a CPU merge | 3h / 2h |
+| job3 | exact exploitability + LP comparison, drop 100 | 30 min |
+| euler | prior block, full mixture + last 50 | 30 min |
+| bank | `market_bank.py`, per job × {heat, major_x, major_s, paths}, S = 1024 | 30 min |
+| plot | `plot_seed.py` + exploitability / job 3 / Euler figures (CPU) | 20 min |
+
+Layout:
+
+```
+results_majmin/
+  seed<N>/job1 job2 job3/   training: progress.json, policy_*.eqx, fi_warmstart.eqx, losses/, train_figs (figs/)
+  seed<N>/data/             raw data: audit_job{1,2}/, job3_exact_drop100/, job3_lp_drop100/, euler/,
+                            bank_<job>_<group>.{npz,json} (per cell AND per market)
+  seed<N>/figs/             validated per-seed figures
+  figs/                     paper figures over seeds (plot_paper.py)
+  shared/job4_lp/           the LP benchmark (seed-independent)
+  archive_2026-11-30.tar.gz old runs, to delete later
+```
+
+**Common-noise bank** (`seed_grids.py`): the same 1024 markets (noise key `BANK_SALT`, component keys
+`COMP_SALT`) for every seed, job and cell, so market m is paired across seeds. `plot_paper.py` aggregates
+market statistics in both orders: `_ms` (statistic over markets per seed, then mean over seeds, t-CI over
+seeds) and `_sm` (per-market mean over seeds, then statistic over markets, CI over markets).
+All market metrics use days 1..T-1.
+
+The sections below describe each output and the seed-42 values (computed before the pipeline; seed 42's
+bank data is regenerated with the shared bank).
+
+## Details
+
 What the first equilibrium-analysis subsection uses, and the exact commands to reproduce it
 on a new seed. Reference seed: 42.
 - Job 1: `job1_T100_K100_n50_seed42`, uniform prior.

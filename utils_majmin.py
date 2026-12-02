@@ -50,9 +50,12 @@ from envs.models_majmin import USE_H
 from envs.models_majmin import (minor_policy, major_policy, make_buffer, buffer_set,
                                 component, SchedulePolicy)
 from envs.params_v2 import K_MAX, FLOOR_MODE, SUPPLY_C, A_CEIL_V2, CLEAR_ITERS_V2
-from envs.base_params import LAYOUT, C_MIN, S_MIN, NO_MAJOR, ALLOC_MIN, ALLOC_MAX, KAPPA_MIN, KAPPA_MAX, FLOOR_MIN, FLOOR_MAX, MM_MIN, MM_MAX
+from envs.base_params import LAYOUT, C_MIN, S_MIN, NO_MAJOR, ALLOC_MIN, ALLOC_MAX, KAPPA_MIN, KAPPA_MAX, FLOOR_MIN, FLOOR_MAX, MM_MIN, MM_MAX, PRIOR_EDGE
 from utils import _hms, _atomic_json, norm_gamma, VERIFY_SEED, CTX_REF
 
+ADAPT_PERIOD = 5
+ADAPT_WEIGHT = 0.2
+ADAPT_CONCENTRATION = 8.0
 COMP_SEED = 31337
 WARM_FROM = 2          # iteration (1-based) from which best responses are warm-started
 STUCK_TOL = 1e-3       # |tail-mean training loss| below this = stuck at no trade (losses are O(0.1-1))
@@ -295,8 +298,11 @@ def fictitious_play_majmin(env, rung, ctx_ref, K=30, T=30, n=30, iters=8000, ite
                            warm_from=WARM_FROM,
                            lr=1e-3, lr_min=1e-4, B=256, B0=64, S=200, S_fixed=100, M=32,
                            key=None, save_dir=None, mm_warmstart=None, verbose=True, meta=None,
-                           major_price_taker=False):
+                           major_price_taker=False, max_new=0, adaptive_sampling=False):
+    """max_new > 0: stop after that many new iterations (resume later in the same save_dir)."""
     assert K < K_MAX
+    if adaptive_sampling and (rung != 3 or LAYOUT != 'v5' or NO_MAJOR or major_price_taker or PRIOR_EDGE != 0):
+        raise ValueError('Adaptive sampling requires strategic rung 3, layout v5 and a uniform base prior')
     bank_chunk = min(bank_chunk, n_bank)
     key = jax.random.PRNGKey(0) if key is None else key
     k_init, k_iter = jax.random.split(key)
@@ -311,6 +317,28 @@ def fictitious_play_majmin(env, rung, ctx_ref, K=30, T=30, n=30, iters=8000, ite
     d_min, d_maj = devs[0], devs[1 if len(devs) > 1 else 0]
 
     blocks, main_block = make_blocks(env, rung, ctx_ref, T, n, S, S_fixed, M)
+    adaptive_config = None
+    if adaptive_sampling:
+        from envs.base_params import C_MAX, S_MAX
+        lo = jnp.array([C_MIN, S_MIN, FLOOR_MIN, MM_MIN, KAPPA_MIN], dtype=jnp.float32)
+        span = jnp.array([C_MAX, S_MAX, FLOOR_MAX, MM_MAX, KAPPA_MAX], dtype=jnp.float32) - lo
+        adaptive_config = {'period': ADAPT_PERIOD, 'weight': ADAPT_WEIGHT,
+                           'concentration': ADAPT_CONCENTRATION,
+                           'grid': [name for name, block in blocks.items() if block['ctx'] is not None]}
+
+    def training_context(key, size, center, targeted):
+        uniform = prior(key, size)
+        if not adaptive_sampling:
+            return uniform
+
+        def mix():
+            kb, km = jax.random.split(jax.random.fold_in(key, 1))
+            unit_center = jnp.clip((center - lo) / jnp.where(span > 0, span, 1.0), 0.0, 1.0)
+            beta = jax.random.beta(kb, 1 + ADAPT_CONCENTRATION * unit_center,
+                                   1 + ADAPT_CONCENTRATION * (1 - unit_center), shape=(size, lo.size))
+            return jnp.where(jax.random.bernoulli(km, ADAPT_WEIGHT, (size, 1)), lo + span * beta, uniform)
+
+        return jax.lax.cond(targeted, mix, lambda: uniform)
 
     if save_dir:
         os.makedirs(save_dir, exist_ok=True)
@@ -319,7 +347,10 @@ def fictitious_play_majmin(env, rung, ctx_ref, K=30, T=30, n=30, iters=8000, ite
     records, start_k, nets = [], 0, None
     if ppath and os.path.exists(ppath):
         with open(ppath) as f:
-            records = json.load(f).get('records', [])
+            checkpoint = json.load(f)
+        if checkpoint.get('adaptive_sampling') != adaptive_config:
+            raise ValueError('Checkpoint adaptive sampling configuration differs from this run')
+        records = checkpoint.get('records', [])
         n_av = 0
         while os.path.exists(os.path.join(save_dir, f'policy_{n_av}_type0.eqx')):
             n_av += 1
@@ -348,9 +379,10 @@ def fictitious_play_majmin(env, rung, ctx_ref, K=30, T=30, n=30, iters=8000, ite
 
     # ── the price bank (no gradient) ─────────────────────────────────────────
     @jax.jit
-    def bank_chunk_fn(kk, minor_buf, maj_buf, k):
+    def bank_chunk_fn(kk, minor_buf, maj_buf, k, center, targeted):
         kn, ku = jax.random.split(kk)
-        gam, P, eps0, imaj, imin, ck = draw_markets(env, kn, bank_chunk, T, n, prior)
+        sampler = lambda key, size: training_context(key, size, center, targeted)
+        gam, P, eps0, imaj, imin, ck = draw_markets(env, kn, bank_chunk, T, n, sampler)
         u = jax.random.randint(ku, (bank_chunk,), 0, k)
         A, rho, H, _, _, _ = jax.vmap(
             lambda g, p, e, im, i0, i2, c, uu: sim(maj_buf, minor_buf, k, g, p, e, im, (i0, i2), c, uu, False)
@@ -360,8 +392,8 @@ def fictitious_play_majmin(env, rung, ctx_ref, K=30, T=30, n=30, iters=8000, ite
             out['H'] = H
         return out
 
-    def build_bank(kk, minor_buf, maj_buf, k):
-        parts = [bank_chunk_fn(jax.random.fold_in(kk, c), minor_buf, maj_buf, k)
+    def build_bank(kk, minor_buf, maj_buf, k, center, targeted):
+        parts = [bank_chunk_fn(jax.random.fold_in(kk, c), minor_buf, maj_buf, k, center, targeted)
                  for c in range(max(1, n_bank // bank_chunk))]
         return jax.tree_util.tree_map(lambda *x: jnp.concatenate(x), *parts)
 
@@ -411,12 +443,13 @@ def fictitious_play_majmin(env, rung, ctx_ref, K=30, T=30, n=30, iters=8000, ite
         opt0 = make_opt(n_it, warm)
 
         @jax.jit
-        def stage(p, key_, minor_buf, maj_buf, k):
+        def stage(p, key_, minor_buf, maj_buf, k, center, targeted):
             st = opt0.init(p)
+            sampler = lambda key, size: training_context(key, size, center, targeted)
 
             def one(carry, it):
                 p_, s_ = carry
-                gam, P, eps0, imaj, imin, ck = draw_markets(env, jax.random.fold_in(key_, it), B0, T, n, prior)
+                gam, P, eps0, imaj, imin, ck = draw_markets(env, jax.random.fold_in(key_, it), B0, T, n, sampler)
 
                 def loss(pp):
                     net = eqx.combine(pp, maj_static)
@@ -498,7 +531,9 @@ def fictitious_play_majmin(env, rung, ctx_ref, K=30, T=30, n=30, iters=8000, ite
     prev_new = None if start_k == 0 else nets[-1]
     prev_stuck = {j: False for j in range(N_TYPES)}
     t0 = time.time()
-    for k in range(start_k, K):
+    k_end = min(K, start_k + max_new) if max_new > 0 else K
+    target = records[-1]['adaptive_next'] if adaptive_sampling and records else None
+    for k in range(start_k, k_end):
         ti = time.time()
         kk = len(nets)
         warm = (k + 1) >= warm_from and prev_new is not None
@@ -515,6 +550,10 @@ def fictitious_play_majmin(env, rung, ctx_ref, K=30, T=30, n=30, iters=8000, ite
         jb1 = jax.device_put(bufs[MAJOR], d_maj)
         kk32_0 = jax.device_put(jnp.int32(kk), d_min)
         kk32_1 = jax.device_put(jnp.int32(kk), d_maj)
+
+        center = g_ref if target is None else np.asarray(blocks[target]['ctx'], dtype=np.float32)
+        sampling_min = (jax.device_put(center, d_min), jax.device_put(target is not None, d_min))
+        sampling_maj = (jax.device_put(center, d_maj), jax.device_put(target is not None, d_maj))
 
         # initial networks. Never warm-start from a STUCK network (training loss
         # ended at 0 = no trade, the zero-gradient trap): such a type starts from
@@ -543,10 +582,10 @@ def fictitious_play_majmin(env, rung, ctx_ref, K=30, T=30, n=30, iters=8000, ite
             t_major_done[0] = time.time()
             th = threading.Thread(target=lambda: None); th.start()
         elif not major_price_taker:     # strategic major: re-clears, does not need the bank
-            maj_out = (major_warm if warm else major_fresh)(p0, jax.device_put(kb, d_maj), mb1, jb1, kk32_1)
+            maj_out = (major_warm if warm else major_fresh)(p0, jax.device_put(kb, d_maj), mb1, jb1, kk32_1, *sampling_maj)
             th = _launch_major(maj_out)
         # (a) minors on device d_min: price bank, then best responses on the bank
-        bank = build_bank(jax.device_put(kbank, d_min), mb0, jb0, kk32_0)
+        bank = build_bank(jax.device_put(kbank, d_min), mb0, jb0, kk32_0, *sampling_min)
         jax.block_until_ready(bank)
         t_bank = time.time() - tb
         if major_price_taker and not NO_MAJOR:     # price-taking major: on the bank, device d_maj
@@ -601,7 +640,7 @@ def fictitious_play_majmin(env, rung, ctx_ref, K=30, T=30, n=30, iters=8000, ite
                 p0r = jax.device_put(eqx.partition(major_policy(nkr[MAJOR]), eqx.is_array)[0], d_maj)
                 maj_r = (major_fresh(p0r, jax.device_put(jax.random.fold_in(kr, 1), d_maj), bank_maj)
                          if major_price_taker else
-                         major_fresh(p0r, jax.device_put(jax.random.fold_in(kr, 1), d_maj), mb1, jb1, kk32_1))
+                         major_fresh(p0r, jax.device_put(jax.random.fold_in(kr, 1), d_maj), mb1, jb1, kk32_1, *sampling_maj))
             bad_minor = [j for j in restarted if j in MINORS]
             if bad_minor:
                 nkr = jax.random.split(jax.random.fold_in(kr, 2), N_TYPES)
@@ -674,6 +713,19 @@ def fictitious_play_majmin(env, rung, ctx_ref, K=30, T=30, n=30, iters=8000, ite
             rec.update(rec_blocks['ref'])
         else:
             rec['blocks'] = rec_blocks
+        if adaptive_sampling:
+            rec['adaptive_target'] = target
+            if (k + 1) % ADAPT_PERIOD == 0:
+                window = records[-(ADAPT_PERIOD - 1):] + [rec]
+                scores = {name: float(np.mean([r['blocks'][name]['weighted_relative'] for r in window]))
+                          for name in adaptive_config['grid']}
+                valid = [name for name, score in scores.items() if np.isfinite(score)]
+                if valid:
+                    target = max(valid, key=scores.__getitem__)
+                rec['adaptive_scores'] = scores
+                if verbose:
+                    print(f"  adaptive target for next window: {target} | grid scores {scores}", flush=True)
+            rec['adaptive_next'] = target
         records.append(rec)
         if save_dir:
             for j in range(N_TYPES):
@@ -690,7 +742,8 @@ def fictitious_play_majmin(env, rung, ctx_ref, K=30, T=30, n=30, iters=8000, ite
                 'N0': 1, 'major_type': MAJOR, 'minor_types': list(MINORS),
                 'major_gradient': 'price_taker_frozen_paths' if major_price_taker else 'myopic_ift',
                 'major_price_taker': bool(major_price_taker), 'no_major': NO_MAJOR, 'layout': LAYOUT, 'public_history_input': bool(USE_H), 'm0_ref': m0_ref, 's0': s0,
-                'type_shares': [float(x) for x in w_ref], **(meta or {}), 'records': records})
+                'type_shares': [float(x) for x in w_ref], **(meta or {}),
+                **({'adaptive_sampling': adaptive_config} if adaptive_sampling else {}), 'records': records})
         if verbose:
             print(f"  checkpoint saved  [iteration {_hms(time.time() - ti)}]", flush=True)
     return nets, records

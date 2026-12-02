@@ -25,6 +25,7 @@ p.add_argument('--eval-samples', type=int, default=32)
 p.add_argument('--lr', type=float, default=1e-3)
 p.add_argument('--lr-min', type=float, default=1e-4)
 p.add_argument('--seed', type=int, default=42)
+p.add_argument('--max-new-iters', type=int, default=0, help='stop after this many new FP iterations (0 = run to K); resume by rerunning')
 p.add_argument('--floor-mode', default='block', choices=['block', 'support'])
 p.add_argument('--agents', type=int, default=20, help='only the rounding of the type weights, as in v1')
 p.add_argument('--mm-steps', type=int, default=6000)
@@ -37,6 +38,8 @@ p.add_argument('--bank', type=int, default=65536, help='markets in the minors pr
 p.add_argument('--clear-iters', type=int, default=40, help='bisection halvings per side')
 p.add_argument('--major-price-taker', action='store_true',
                help='job 2 (RUNS_SETTING.md): the major best-responds as a price taker on frozen paths')
+p.add_argument('--adaptive-sampling', action='store_true',
+               help='job 1: refresh a targeted Beta component every five FP iterations')
 args = p.parse_args()
 os.environ['KETS_FLOOR_MODE'] = args.floor_mode
 os.environ['KETS_N_SIM'] = str(args.n_sim)
@@ -134,7 +137,8 @@ fictitious_play_majmin(
     key=jax.random.PRNGKey(args.seed), save_dir=args.model_dir, mm_warmstart=mm_path,
     iters_warm=args.iters_warm, iters0_warm=args.iters_major_warm, n_bank=args.bank,
     lr_warm=args.lr_warm, bank_chunk=args.bank_chunk, warm_from=(10 ** 9 if args.fresh_br else 2),
-    major_price_taker=args.major_price_taker,
+    major_price_taker=args.major_price_taker, max_new=args.max_new_iters,
+    adaptive_sampling=args.adaptive_sampling,
     meta={'seed': args.seed, 'solver': f'majmin_rung{args.rung}', 'floor_max': FLOOR_MAX,
           'gamma_box': ({'c': [C_MIN, C_MAX], 's': [S_MIN, S_MAX], 'Afloor': [FLOOR_MIN, FLOOR_MAX],
                          'mm_share': [MM_MIN, MM_MAX], 'kappa': [KAPPA_MIN, KAPPA_MAX]} if LAYOUT == 'v5' else

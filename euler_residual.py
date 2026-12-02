@@ -43,6 +43,7 @@ ap.add_argument('--blocks', nargs='+', default=['prior', 'ref'])
 ap.add_argument('--margin', type=float, default=0.9)
 ap.add_argument('--a-min', type=float, default=1.0, help='USD: days whose running mean price A_til_t is below are dropped')
 ap.add_argument('--bins', type=int, default=20)
+ap.add_argument('--out', default=None, help='default: <run>/euler')
 ap.add_argument('--last-br', action='store_true',
                 help='every player uses only the LAST best response (policy_K, k = 1) instead of the mixture (= --last 1)')
 ap.add_argument('--last', type=int, default=0,
@@ -93,7 +94,7 @@ for gi, (gnm, gstr) in enumerate(args.gamma):            # extra fixed scenarios
                                                    S_fix, T, n, lambda kk, bb, gv=gv: jnp.broadcast_to(gv, (bb, gv.shape[0])))
     blocks[gnm] = dict(gam=gam, P=P_, eps0=eps0_, imaj=imaj_, imin=tuple(x[0] for x in imin_), S=S_fix,
                        ctx=[float(x) for x in gstr.split(',')])
-out_dir = os.path.join(args.run_dir, 'euler')
+out_dir = args.out or os.path.join(args.run_dir, 'euler')
 os.makedirs(out_dir, exist_ok=True)
 idx = env.dic_indexes
 NAMES = {0: ('private producer', 'C0'), 2: ('financial inst.', 'C2')}
