@@ -59,9 +59,9 @@ The coverage panel varies cap coverage with financial-institution share fixed at
 
 ## Euler price-change figures
 
-The four `euler_prior{,_last50}_{ms,sm}` figures show the financial institutions' mean next-day price change relative to the average price through the current day. The top panel groups fully filled interior orders by trading day, excluding the first trading day. The bottom panel groups all current orders by order divided by trading capacity. The purple bands and error bars are pointwise 95% Student's t intervals, with `_ms` and `_sm` using the averaging orders described above. The `last50` variants evaluate the mixture of the last 50 best responses, while the other two use the full mixture.
+The four `euler_prior{,_last50}_{ms,sm}` figures show the financial institutions' mean next-day price change relative to the average price through the current day. They group fully filled interior orders by trading day, excluding the first trading day. The purple band is a pointwise 95% Student's t interval, with `_ms` and `_sm` using the averaging orders described above. The `last50` variants evaluate the mixture of the last 50 best responses, while the other two use the full mixture.
 
-The dotted lines in the bottom panel mark $f/C^f=\pm0.9$, the trading-capacity part of the interior-order threshold. An order also requires $f\geq-0.9\theta_t$ and a full fill to count as interior in the top panel. The bottom panel includes orders outside this threshold.
+An order is interior when $|f|/C^f\leq0.9$, $f\geq-0.9\theta_t$, and its side is fully filled. The saved aggregation data also retain the order-bin statistics, although the figures display only the daily series.
 
 ## Regeneration on the cluster
 

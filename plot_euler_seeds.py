@@ -42,34 +42,25 @@ def main():
         for bank in banks[1:]:
             for key in ('gamma', 'market_component_keys', 'verify_seed', 'edges', 'interior_margin'):
                 np.testing.assert_array_equal(bank[key], banks[0][key], err_msg=key)
-        edges = banks[0]['edges']
-        centers = (edges[:-1] + edges[1:]) / 2
         for mode, axis in (('ms', 1), ('sm', 0)):
-            fig, (daily, bins) = plt.subplots(2, 1, figsize=(8, 7))
+            fig, daily = plt.subplots(figsize=(8, 3.7))
             for j in (0, 2):
                 for panel in ('day', 'bin'):
                     values = np.stack([b[f'market_{panel}_type{j}'] for b in banks])
                     mean, half, count = estimate(finite_mean(values, axis=axis))
                     results[f'prior{suffix}_{mode}_{panel}_type{j}'] = np.column_stack((mean, half, count))
-            for panel, ax in (('day', daily), ('bin', bins)):
-                mean, half, count = results[f'prior{suffix}_{mode}_{panel}_type2'].T
-                if panel == 'day':
-                    days = np.arange(1, len(mean))
-                    ax.plot(days, mean[1:], color=color)
-                    ax.fill_between(days, mean[1:] - half[1:], mean[1:] + half[1:], color=color, alpha=0.16)
-                else:
-                    ax.errorbar(centers, mean, yerr=half, color=color, marker='o',
-                                markersize=4, capsize=2)
-            for ax in (daily, bins):
-                ax.axhline(0, color='0.25', lw=0.8)
-                ax.set_ylabel('Mean next-day price change\n/ average price (%)')
-                ax.spines[['top', 'right']].set_visible(False)
-            margin = float(banks[0]['interior_margin'])
-            for v in (-margin, margin):
-                bins.axvline(v, color='0.5', lw=0.8, ls=':')
-            daily.set(xlabel='Trading day', xlim=(1, banks[0]['A'].shape[1] - 1))
-            bins.set_xlabel(r'Current order / trading capacity ($f/C^f$)')
-            fig.tight_layout()
+            mean, half, _ = results[f'prior{suffix}_{mode}_day_type2'].T
+            days = np.arange(1, len(mean))
+            daily.plot(days, mean[1:], color=color, lw=1.8)
+            daily.fill_between(days, mean[1:] - half[1:], mean[1:] + half[1:],
+                               color=color, alpha=0.16)
+            daily.axhline(0, color='0.25', lw=0.9)
+            daily.set(xlim=(1, banks[0]['A'].shape[1] - 1))
+            daily.set_xlabel('Trading day', fontsize=16)
+            daily.set_ylabel('Mean next-day price change\n/ average price (%)', fontsize=15)
+            daily.tick_params(axis='both', labelsize=13)
+            daily.spines[['top', 'right']].set_visible(False)
+            fig.tight_layout(pad=0.45)
             ps.save(fig, str(args.out / f'euler_prior{suffix}_{mode}'), check=False)
             plt.close(fig)
         for bank in banks:
