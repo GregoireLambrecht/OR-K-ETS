@@ -1,6 +1,6 @@
 # Five-seed figures for the original Job 1
 
-This folder contains 28 figures, each in PDF and PNG, for seeds 1, 2, 3, 4, and 42. Job 1 uses the original uniform scenario prior, 100 trading days, 100 fictitious-play iterations, and 50 simulated agents per minor type. The full mixture has 101 components including the initial policy. In each market the strategic public producer draws one component for the trading horizon. The minor populations retain their population-control mixtures.
+This folder contains 29 figures, each in PDF and PNG. Twenty-eight combine seeds 1, 2, 3, 4, and 42; `price_paths_ref_job1_seed42` shows seed 42 alone. Job 1 uses the original uniform scenario prior, 100 trading days, 100 fictitious-play iterations, and 50 simulated agents per minor type. The full mixture has 101 components including the initial policy. In each market the strategic public producer draws one component for the trading horizon. The minor populations retain their population-control mixtures.
 
 ## Averaging and uncertainty
 
@@ -41,8 +41,11 @@ The heatmaps use the saved Job 1 market banks. Every statistic is computed withi
 | `heatmap_short_job1` | Mass-weighted share of emitting producers short at year end, in percent. | Cap coverage × penalty multiplier |
 | `price_paths_ref_job1` | Mean daily clearing price and its confidence band at cap coverage 80%. | Trading day |
 | `price_paths_c50_job1` | The same price path summary at cap coverage 50%. | Trading day |
+| `price_paths_ref_job1_seed42` | Seed 42 reference-scenario market paths, colored by the percentage of firms short at year end, with the daily mean and 10th/90th percentiles. | Trading day |
 
 Both path scenarios use a price floor of 6 USD/tCO₂, a 20% financial-institution share, a penalty multiplier of 3, and the public sector's equal-coverage allocation share (s=s_{\mathrm{cap}}). Heatmap annotations show the mean and interval half-width.
+
+The single-seed reference figure was copied from `results_majmin/seed42/figs/price_paths_ref_job1`, generated from the saved seed 42 Job 1 market bank by `plot_seed.py`.
 
 ## Live-clearing price distortion
 
