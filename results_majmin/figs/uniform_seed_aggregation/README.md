@@ -23,6 +23,10 @@ For these means, reversing the order leaves the point estimate the same. The fir
 
 The specialist audit fixes one of five levers at one of six levels and draws the other levers uniformly within the audit box. There are five draws per level, giving 150 scenarios per seed. Each scenario has newly trained specialist best responses and is evaluated on 400 markets. The normalized payoff gaps are clipped at zero per type. The weighted gap uses the reference population shares of 40% private producers, 20% public producer, and 40% financial institutions. The convergence figure uses the same clipping and weights. The audit scenario draws differ across seeds. Each box displays quartiles, the median line, and a red dot for the mean of the five seed means.
 
+### Best-response runtime
+
+On one GPU at seed 42 with 100 trading days and 50 simulated agents per minor type, the median wall time for a fixed-scenario round was **11 min 27 s** to train and score all three specialists. The median for one extended-scenario FP iteration was **11 min 30 s** across the full scenario box. Both medians use rounds without retries. Both runs used 8,000 optimizer steps for the minors, 4,000 for the major, and a 65,536-world price bank.
+
 ## Job 1 market heatmaps and price paths
 
 The heatmaps use the saved Job 1 market banks. Every statistic is computed within a market first, then aggregated using either suffix. Daily market statistics and price paths show trading days 1–99.
