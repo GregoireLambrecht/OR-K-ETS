@@ -1,6 +1,6 @@
 # Five-seed figures for the original Job 1
 
-This folder contains 29 figures, each in PDF and PNG. Twenty-eight combine seeds 1, 2, 3, 4, and 42; `price_paths_ref_job1_seed42` shows seed 42 alone. Job 1 uses the original uniform scenario prior, 100 trading days, 100 fictitious-play iterations, and 50 simulated agents per minor type. The full mixture has 101 components including the initial policy. In each market the strategic public producer draws one component for the trading horizon. The minor populations retain their population-control mixtures.
+This folder contains 31 figures, each in PDF and PNG. Thirty combine seeds 1, 2, 3, 4, and 42; `price_paths_ref_job1_seed42` shows seed 42 alone. Job 1 uses the original uniform scenario prior, 100 trading days, 100 fictitious-play iterations, and 50 simulated agents per minor type. The full mixture has 101 components including the initial policy. In each market the strategic public producer draws one component for the trading horizon. The minor populations retain their population-control mixtures.
 
 ## Averaging and uncertainty
 
@@ -52,6 +52,8 @@ The single-seed reference figure was copied from `results_majmin/seed42/figs/pri
 The figures `price_distortion_replacement_x_{ms,sm}` and `price_distortion_replacement_cx_{ms,sm}` compare the original strategic major with a single price-taking replacement. For each seed, train one replacement on 65,536 frozen price and fill paths cleared under the full Job 1 mixture. In the held-out evaluation, pair 1,024 markets at each grid cell, with the same minor policies, policy draws, initial conditions, and shocks. The replacement plays from day zero. Both markets re-clear independently. For every pair, average the strategic price minus the replacement price over all 100 trading days, including day zero. The result is in USD/tCO₂. Positive values indicate a higher price with the strategic major.
 
 The coverage panel varies cap coverage with financial-institution share fixed at 20%. The financial-institution panel varies that share with cap coverage fixed at 80%. Both panels fix the price floor at 6 and the penalty multiplier at 3. The two horizontal coordinates display the same simulated cells.
+
+`price_distortion_replacement_mixed_{ms,sm}` places the coverage panel on the physical $cx$ axis and the financial-institution panel on the allocation $x$ axis. Both panels use one symmetric color scale in USD/tCO₂. Coverage-panel dots mark cells whose pointwise 95% interval excludes zero. Each feasible financial-institution cell displays its mean distortion and 95% interval half-width; bold means have intervals excluding zero. Hatched cells are infeasible. The dashed lines mark $cx=1$ and $x=1$, respectively. Neither panel has a title.
 
 - `x` is the public allocation share (s) divided by its equal-coverage share (s_{\mathrm{cap}}). The figure annotates the mean and confidence-interval half-width. Hatched cells are infeasible allocations.
 - `cx` multiplies (x) by cap coverage (c). The dashed line marks (cx=1), where initial public allowances equal the sector's full-capacity dirty emissions before noise. Dots mark cells whose pointwise interval excludes zero. Blank areas have no grid observations.
