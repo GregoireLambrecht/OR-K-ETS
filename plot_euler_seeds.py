@@ -69,12 +69,7 @@ def main():
                 bins.axvline(v, color='0.5', lw=0.8, ls=':')
             daily.set(xlabel='Trading day', xlim=(1, banks[0]['A'].shape[1] - 1))
             bins.set_xlabel(r'Current order / trading capacity ($f/C^f$)')
-            fig.text(0.5, 0.015,
-                     r'Price changes are divided by the average price through the current day.'
-                     '\n' r'Dotted lines mark $|f|/C^f=0.9$, the trading-capacity threshold for interior orders.'
-                     '\n' r'Interior orders also require $f\geq-0.9\theta_t$ and a full fill.',
-                     ha='center', va='bottom', fontsize=9)
-            fig.tight_layout(rect=(0, 0.095, 1, 1))
+            fig.tight_layout()
             ps.save(fig, str(args.out / f'euler_prior{suffix}_{mode}'), check=False)
             plt.close(fig)
         for bank in banks:

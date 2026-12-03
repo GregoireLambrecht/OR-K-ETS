@@ -1,6 +1,6 @@
 # Five-seed figures for the original Job 1
 
-This folder contains 24 figures, each in PDF and PNG, for seeds 1, 2, 3, 4, and 42. Job 1 uses the original uniform scenario prior, 100 trading days, 100 fictitious-play iterations, and 50 simulated agents per minor type. The full mixture has 101 components including the initial policy. In each market the strategic public producer draws one component for the trading horizon. The minor populations retain their population-control mixtures.
+This folder contains 28 figures, each in PDF and PNG, for seeds 1, 2, 3, 4, and 42. Job 1 uses the original uniform scenario prior, 100 trading days, 100 fictitious-play iterations, and 50 simulated agents per minor type. The full mixture has 101 components including the initial policy. In each market the strategic public producer draws one component for the trading horizon. The minor populations retain their population-control mixtures.
 
 ## Averaging and uncertainty
 
@@ -56,6 +56,12 @@ The coverage panel varies cap coverage with financial-institution share fixed at
 ## Job 3 LP benchmark
 
 `job3_lp_exploit` compares the deterministic no-major Job 3 with the LP benchmark after dropping slots 0–99 from the saved policy mixture. The top row shows relative RMS price distance to the equilibrium LP. The bottom row shows weighted exploitability from the LP deviation calculation. In each row, the five seed means at each lever level form the boxplot. The three columns vary cap coverage, financial-institution share, and the fixed fine.
+
+## Euler price-change figures
+
+The four `euler_prior{,_last50}_{ms,sm}` figures show the financial institutions' mean next-day price change relative to the average price through the current day. The top panel groups fully filled interior orders by trading day, excluding the first trading day. The bottom panel groups all current orders by order divided by trading capacity. The purple bands and error bars are pointwise 95% Student's t intervals, with `_ms` and `_sm` using the averaging orders described above. The `last50` variants evaluate the mixture of the last 50 best responses, while the other two use the full mixture.
+
+The dotted lines in the bottom panel mark $f/C^f=\pm0.9$, the trading-capacity part of the interior-order threshold. An order also requires $f\geq-0.9\theta_t$ and a full fill to count as interior in the top panel. The bottom panel includes orders outside this threshold.
 
 ## Regeneration on the cluster
 
